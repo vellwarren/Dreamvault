@@ -2,7 +2,7 @@
 
 这篇教程解释一个 AI 日记模块从界面、API、数据安全，到自主生成与聊天回看的完整逻辑。
 
-仓库里的代码有意保持精简：它实现了可以直接运行的页面、分页 API、标题修改、本地存储和 sealed 隐私边界；涉及模型、上下文、定时器和通知的部分则使用接口与伪代码讲解。这样既能把系统讲完整，也不会把示例绑死在某一家模型或某一种基础设施上。
+仓库里的代码有意保持精简：它实现了可以直接运行的 React 页面与 SwiftUI 示例、分页 API、标题修改、收藏、本地存储、sealed 隐私边界，以及显式的临时聊天上下文；涉及模型生成、定时器和通知的部分则使用接口与伪代码讲解。这样既能把系统讲完整，也不会把示例绑死在某一家模型或某一种基础设施上。
 
 ## 1. 它不只是“让模型写一篇日记”
 
@@ -56,7 +56,7 @@
              Public API   Notification
                   │
                   ▼
-               Web View
+       Web View / SwiftUI
 ```
 
 每层只做一件事：
@@ -80,6 +80,7 @@
   title: "The light left on",
   content: "正文",
   visibility: "public", // 或 hidden
+  bookmarked: false,
   created_at: "2026-09-26T16:42:00.000Z"
 }
 ```
@@ -105,6 +106,7 @@
 - `id`
 - `title`
 - `visibility`
+- `bookmarked`
 - `created_at`
 - `content`，但仅限公开页
 
@@ -145,11 +147,13 @@ export function publicDream(entry) {
 server/data/dreams.seed.json → 首次启动复制 → .data/dreams.json
 ```
 
-[JsonDreamStore](../server/lib/store.js) 提供三个动作：
+[JsonDreamStore](../server/lib/store.js) 提供这些基础动作：
 
 - `all()`：读取所有日记；
 - `replace(entries)`：原子替换文件；
-- `rename(id, title)`：修改标题。
+- `rename(id, title)`：修改标题；
+- `find(id)`：为可信服务端流程读取指定页；
+- `setBookmarked(id, bookmarked)`：保存收藏状态。
 
 写文件时先写入临时文件，再执行重命名：
 
@@ -197,7 +201,7 @@ class JournalRepository {
 示例接口：
 
 ```http
-GET /api/dream?page=1&limit=20
+GET /api/dream?page=1&limit=20&bookmarkedOnly=false
 ```
 
 服务端流程：
@@ -211,12 +215,14 @@ GET /api/dream?page=1&limit=20
     ↓
 截取当前页
     ↓
+可选：先筛选 bookmarked
+    ↓
 逐条通过 publicDream()
     ↓
 返回 entries + total
 ```
 
-分页参数必须在服务端限制。示例最大允许每页 50 条，防止调用者用一个极大的 `limit` 一次读取全部数据。
+分页参数必须在服务端限制。示例最大允许每页 50 条，防止调用者用一个极大的 `limit` 一次读取全部数据。收藏筛选必须发生在分页之前，否则总数和“加载更多”都会不准确。
 
 完整契约见 [API.md](API.md)。
 
@@ -257,6 +263,7 @@ Content-Type: application/json
 
 ```js
 entries       // 已加载的页面
+filter        // all / bookmarked
 page          // 当前分页
 total         // 总数
 openId        // 当前展开项
@@ -264,9 +271,11 @@ editingId     // 正在改标题的项
 draftTitle    // 标题输入草稿
 status        // loading / ready / error
 loadingMore   // 是否正在加载更早页面
+bookmarking   // 正在更新收藏状态的页面
+notice        // 临时操作结果
 ```
 
-页面只依据 `visibility` 和 `content` 渲染：
+页面只依据 `visibility` 和 `content` 渲染。整张日记卡片负责展开，唯一独立的图标按钮负责收藏，这样不会让两个相邻的小按钮争抢触控区域：
 
 ```js
 const hidden = entry.visibility === "hidden";
@@ -485,7 +494,26 @@ await journal.update(id, {
 
 并且必须重新检查日记归属。
 
-## 12. 聊天中怎样准确回看日记
+## 12. 收藏与聊天回看是两种状态
+
+收藏只表示“用户想把这一页留在手边”，不会改变公开状态，也不要求 AI 回复。示例使用：
+
+```http
+POST /api/dream/:id/bookmark
+Content-Type: application/json
+
+{ "bookmarked": true }
+```
+
+收藏页仍然可能是 sealed；它的列表正文仍然必须为 `null`。聊天模型只有在用户显式点击 **Use in Chat** 后，才获得这页的短期上下文。临时上下文还包含：
+
+```text
+bookmark_status: bookmarked | not bookmarked
+```
+
+这样模型能理解“这是用户收藏的一页”，但收藏本身不会主动触发回复。
+
+## 13. 聊天中怎样准确回看日记
 
 如果聊天模型需要知道日记内容，不要把所有正文永久塞进每一轮上下文。推荐提供受控工具：
 
@@ -496,7 +524,7 @@ read
 reveal
 ```
 
-### 12.1 默认只注入标题目录
+### 13.1 默认只注入标题目录
 
 聊天上下文中可以只加入少量最近标题：
 
@@ -507,7 +535,7 @@ The light left on | Three quiet minutes | A page still folded
 
 当用户提到具体标题时，模型先调用 `find_by_title`，不要根据标题猜正文。
 
-### 12.2 `read` 不等于 `reveal`
+### 13.2 `read` 不等于 `reveal`
 
 这是最容易写错的地方：
 
@@ -516,9 +544,18 @@ The light left on | Three quiet minutes | A page still folded
 
 模型读到封存正文后，不应该因此自动向用户全文复述。
 
-### 12.3 临时保留最近读过的页面
+### 13.3 显式注入与临时保留
 
-如果模型刚读过某一页，可以在服务端短暂缓存几轮，避免下一轮重复调用：
+示例界面的 **Use in Chat** 会调用：
+
+```http
+POST /api/dream/:id/take-to-chat
+Content-Type: application/json
+
+{ "session_id": "local-demo-session" }
+```
+
+服务器查找可信的完整记录，再短暂缓存几轮：
 
 ```js
 recentlyRead.set(sessionId, {
@@ -538,7 +575,23 @@ recentlyRead.set(sessionId, {
 
 这类缓存不是持久记忆，不应无限增长。
 
-## 13. 通知
+仓库中的 [TemporaryDreamContextStore](../server/lib/context.js) 默认保留三轮或 45 分钟，并限制最多 100 个会话。`metadata()` 只返回标题、收藏状态、剩余轮次和过期时间；只有聊天适配器调用 `consume()` 才能取得正文。
+
+## 14. SwiftUI 前端壳子
+
+[`examples/swiftui`](../examples/swiftui/README.md) 是一个可直接在 Xcode 打开的 iOS 17 示例。它只使用 SwiftUI 和 Foundation，没有复制生产环境的品牌资产、私有字体、身份系统、部署地址或凭据。
+
+Web 与 SwiftUI 共用同一份 API 契约：
+
+- All / Bookmarked 分段筛选；
+- 轻点整张卡片展开正文；
+- 单独的收藏按钮；长按菜单只保留聊天注入，避免重复操作；
+- sealed 页只显示状态，不取得正文；
+- 用户显式选择后才注入临时聊天上下文。
+
+模拟器可以访问教程 API 的 `http://127.0.0.1:4310`。若要连接真机，不要为了省事直接把无认证的教程服务暴露到公网；应先实现登录、按用户授权和安全传输。
+
+## 15. 通知
 
 日记保存成功后，可以调用可选通知适配器：
 
@@ -558,7 +611,7 @@ await notifier?.published?.({
 
 通知失败也不应回滚已经成功保存的日记。日记写入是主操作，通知是可重试的副作用。
 
-## 14. 定时任务
+## 16. 定时任务
 
 定时任务只负责发出触发信号，不应该复制生成逻辑：
 
@@ -584,7 +637,7 @@ POST /internal/dream/consider
 
 `skip` 是正常产品结果，不应该进入错误告警。
 
-## 15. 错误与日志
+## 17. 错误与日志
 
 建议记录：
 
@@ -615,7 +668,7 @@ POST /internal/dream/consider
 
 详细诊断留在经过权限控制的服务端日志中。
 
-## 16. 认证与多用户隔离
+## 18. 认证与多用户隔离
 
 当前示例只监听 `127.0.0.1`，用于本地学习。要部署到互联网，至少补齐：
 
@@ -645,7 +698,7 @@ db.dreams.findOne({
 
 永远不要相信“这个 ID 很难猜”可以代替授权检查。
 
-## 17. 推荐的实现顺序
+## 19. 推荐的实现顺序
 
 如果从零开始，可以按以下顺序施工：
 
@@ -690,7 +743,7 @@ db.dreams.findOne({
 
 每完成一个阶段都能得到可用产品，不需要一次把所有能力写完。
 
-## 18. 本仓库可以怎样继续练习
+## 20. 本仓库可以怎样继续练习
 
 建议依次尝试：
 
@@ -705,7 +758,7 @@ db.dreams.findOne({
 
 不要一开始就接真实模型。先用 Fake Model 把状态、隐私和幂等行为测试清楚，调试成本会低很多。
 
-## 19. 最后检查清单
+## 21. 最后检查清单
 
 发布或部署前逐项确认：
 

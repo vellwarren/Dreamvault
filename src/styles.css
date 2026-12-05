@@ -61,10 +61,16 @@ body {
 .app-header > p:last-child { margin: 8px 0 0; color: var(--soft); font-size: 13px; font-weight: 300; }
 
 .journal { position: relative; }
+.journal-toolbar { display: flex; width: fit-content; margin: 0 auto 18px; padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: rgba(255, 255, 255, 0.28); }
+.filter { padding: 7px 13px; border: 0; border-radius: 999px; color: var(--faint); background: transparent; font-size: 10px; letter-spacing: 0.09em; text-transform: uppercase; cursor: pointer; transition: color 160ms ease, background-color 160ms ease, transform 120ms ease-out; }
+.filter:active { transform: scale(0.97); }
+.filter.active { color: var(--ink); background: rgba(255, 255, 255, 0.64); }
+.notice { min-height: 18px; margin: -7px 8px 8px; color: var(--soft); font-size: 11px; text-align: center; }
 .journal-state { padding: 90px 20px; color: var(--faint); text-align: center; font-size: 13px; }
 .journal-state.error { color: #9b5364; }
 
 .entry {
+  position: relative;
   margin-bottom: 12px;
   overflow: hidden;
   border: 1px solid var(--line);
@@ -81,18 +87,19 @@ body {
   width: 100%;
   align-items: flex-start;
   gap: 12px;
-  padding: 16px;
+  padding: 16px 58px 16px 16px;
   border: 0;
   color: inherit;
   background: transparent;
   text-align: left;
   cursor: pointer;
+  transition: transform 120ms ease-out;
 }
+.envelope:active { transform: scale(0.992); }
 .seal { width: 6px; height: 6px; margin: 8px 2px 0; flex: none; border-radius: 50%; background: var(--rose); opacity: 0.55; }
 .entry.open .seal { opacity: 0.8; transform: scale(1.08); }
 .envelope-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 4px; }
 .meta { color: var(--faint); font-size: 10.5px; font-weight: 300; letter-spacing: 0.07em; }
-.title-row { display: flex; min-width: 0; align-items: baseline; gap: 8px; }
 .entry-title {
   overflow: hidden;
   color: var(--ink);
@@ -103,11 +110,13 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.rename { flex: none; padding: 2px 6px; border: 1px solid var(--line); border-radius: 999px; color: var(--faint); font-size: 9px; letter-spacing: 0.04em; }
 .title-input { width: 100%; padding: 0 0 2px; border: 0; border-bottom: 1px solid var(--line-strong); outline: 0; color: var(--ink); background: transparent; font-family: "Playfair Display", Georgia, serif; font-size: 17px; font-style: italic; }
 .entry-preview { overflow: hidden; color: var(--soft); font-size: 12.5px; font-weight: 300; text-overflow: ellipsis; white-space: nowrap; }
-.chevron { flex: none; margin-top: 8px; color: var(--faint); transition: transform 0.3s ease; }
-.chevron.open { transform: rotate(180deg); }
+.bookmark { position: absolute; top: 11px; right: 12px; display: grid; width: 38px; height: 38px; place-items: center; border: 0; border-radius: 50%; color: var(--faint); background: transparent; cursor: pointer; transition: color 160ms ease, background-color 160ms ease, transform 120ms ease-out, opacity 160ms ease; }
+.bookmark:hover { background: rgba(255, 255, 255, 0.36); }
+.bookmark:active { transform: scale(0.95); }
+.bookmark.active { color: var(--rose); }
+.bookmark:disabled { cursor: wait; opacity: 0.42; }
 
 .letter { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.36s cubic-bezier(0.4, 0, 0.2, 1); }
 .letter.open { grid-template-rows: 1fr; }
@@ -116,6 +125,10 @@ body {
 .writer { margin-bottom: 8px; color: var(--rose); font-family: "Playfair Display", Georgia, serif; font-size: 12.5px; font-style: italic; }
 .body-copy { margin: 0; color: var(--ink); font-size: 14.5px; font-weight: 300; line-height: 1.9; white-space: pre-wrap; }
 .locked { margin: 0; color: var(--faint); font-family: "Playfair Display", Georgia, serif; font-size: 13px; font-style: italic; }
+.entry-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; }
+.text-action { padding: 0; border: 0; color: var(--faint); background: transparent; font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; }
+.text-action.primary { color: var(--rose); }
+.text-action:active { opacity: 0.6; }
 .more-row { display: flex; justify-content: center; padding: 6px 0 18px; }
 .more { padding: 9px 18px; border: 1px solid var(--line); border-radius: 999px; color: var(--soft); background: var(--glass); font-family: "Playfair Display", Georgia, serif; font-size: 12.5px; font-style: italic; cursor: pointer; }
 .more:disabled { cursor: default; opacity: 0.55; }

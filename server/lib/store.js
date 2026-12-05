@@ -31,5 +31,19 @@ export class JsonDreamStore {
     this.replace(entries);
     return entry;
   }
+
+  find(id) {
+    return this.all().find((item) => String(item.id) === String(id)) || null;
+  }
+
+  setBookmarked(id, bookmarked) {
+    const entries = this.all();
+    const entry = entries.find((item) => String(item.id) === String(id));
+    if (!entry) return null;
+    entry.bookmarked = bookmarked === true;
+    entry.bookmarked_at = entry.bookmarked ? new Date().toISOString() : null;
+    this.replace(entries);
+    return entry;
+  }
 }
 

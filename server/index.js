@@ -3,6 +3,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanTitle, pageOf, publicDream } from "./lib/dreams.js";
+import { TemporaryDreamContextStore } from "./lib/context.js";
 import { JsonDreamStore } from "./lib/store.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -12,6 +13,7 @@ const store = new JsonDreamStore({
   file: process.env.DREAM_DATA_FILE || path.join(root, ".data", "dreams.json"),
   seedFile: path.join(root, "server", "data", "dreams.seed.json"),
 });
+const temporaryContexts = new TemporaryDreamContextStore();
 
 const mimeTypes = {
   ".css": "text/css; charset=utf-8",
@@ -39,7 +41,48 @@ async function readJson(request) {
 
 async function api(request, response, url) {
   if (request.method === "GET" && url.pathname === "/api/dream") {
-    return json(response, 200, pageOf(store.all(), url.searchParams.get("page"), url.searchParams.get("limit")));
+    return json(response, 200, pageOf(
+      store.all(),
+      url.searchParams.get("page"),
+      url.searchParams.get("limit"),
+      { bookmarkedOnly: url.searchParams.get("bookmarkedOnly") === "true" },
+    ));
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/dream/context") {
+    const metadata = temporaryContexts.metadata(url.searchParams.get("session_id"));
+    return json(response, 200, { context: metadata });
+  }
+
+  const bookmarkMatch = url.pathname.match(/^\/api\/dream\/([a-zA-Z0-9_-]{1,120})\/bookmark$/);
+  if (request.method === "POST" && bookmarkMatch) {
+    try {
+      const body = await readJson(request);
+      if (typeof body.bookmarked !== "boolean") return json(response, 400, { error: "bookmarked must be boolean" });
+      const updated = store.setBookmarked(bookmarkMatch[1], body.bookmarked);
+      return updated ? json(response, 200, publicDream(updated)) : json(response, 404, { error: "dream not found" });
+    } catch (error) {
+      return json(response, error.message === "request_too_large" ? 413 : 400, { error: "invalid request" });
+    }
+  }
+
+  const takeToChatMatch = url.pathname.match(/^\/api\/dream\/([a-zA-Z0-9_-]{1,120})\/take-to-chat$/);
+  if (request.method === "POST" && takeToChatMatch) {
+    try {
+      const body = await readJson(request);
+      const sessionId = String(body.session_id || "").trim();
+      if (!sessionId) return json(response, 400, { error: "session_id is required" });
+      const entry = store.find(takeToChatMatch[1]);
+      if (!entry) return json(response, 404, { error: "dream not found" });
+      if (!temporaryContexts.remember(sessionId, entry)) return json(response, 400, { error: "dream has no readable content" });
+      return json(response, 200, {
+        queued: true,
+        queue_id: `dream:${entry.id}`,
+        dream: { id: String(entry.id), title: entry.title || "Untitled", bookmarked: entry.bookmarked === true },
+      });
+    } catch (error) {
+      return json(response, error.message === "request_too_large" ? 413 : 400, { error: "invalid request" });
+    }
   }
 
   const renameMatch = url.pathname.match(/^\/api\/dream\/([a-zA-Z0-9_-]{1,120})\/title$/);
