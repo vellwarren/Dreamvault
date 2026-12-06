@@ -98,6 +98,42 @@ async function api(request, response, url) {
     }
   }
 
+  if (request.method === "POST" && url.pathname === "/api/chat") {
+    try {
+      const body = await readJson(request);
+      const sessionId = String(body.session_id || "").trim();
+      const userMessage = String(body.message || "").trim();
+      if (!userMessage) return json(response, 400, { error: "message is required" });
+
+      const context = temporaryContexts.consume(sessionId);
+      const messages = [];
+      if (context) messages.push({ role: "system", content: context });
+      messages.push({ role: "user", content: userMessage });
+
+      const apiBase = (process.env.API_BASE || "https://api.deepseek.com").replace(/\/$/, "");
+      const upstream = await fetch(`${apiBase}/v1/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${process.env.API_KEY || ""}`,
+        },
+        body: JSON.stringify({
+          model: process.env.MODEL || "deepseek-chat",
+          messages,
+        }),
+      });
+
+      if (!upstream.ok) {
+        const text = await upstream.text().catch(() => "");
+        return json(response, 502, { error: "upstream error", detail: text.slice(0, 200) });
+      }
+      const result = await upstream.json();
+      return json(response, 200, { reply: result.choices[0].message.content });
+    } catch (error) {
+      return json(response, error.message === "request_too_large" ? 413 : 500, { error: "chat failed" });
+    }
+  }
+
   return json(response, 404, { error: "not found" });
 }
 
@@ -122,4 +158,3 @@ const server = http.createServer(async (request, response) => {
 server.listen(port, host, () => {
   console.log(`Dream Journal API listening at http://${host}:${port}`);
 });
-
